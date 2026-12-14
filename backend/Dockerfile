@@ -15,8 +15,12 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY backend ./backend
 COPY alembic.ini ./alembic.ini
 RUN uv sync --frozen --no-dev --no-editable \
-    && useradd --create-home --uid 10001 wolfcapital
+    && rm -rf /tmp/uv-cache \
+    && useradd --create-home --uid 10001 wolfcapital \
+    && mkdir -p /data/parquet && chown wolfcapital /data/parquet
 
+# Run the installed environment directly: the non-root user needs no uv cache at runtime.
+ENV PATH="/app/.venv/bin:$PATH"
 USER wolfcapital
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

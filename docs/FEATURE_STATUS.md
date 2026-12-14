@@ -32,7 +32,7 @@ Legend: ✅ verified · 🟡 implemented, unverified or partial · ❌ missing �
 | Backtesting | ✅ | Walk-forward, price-only, no look-ahead (tested by shocking future prices); fundamental strategies flagged untestable; results versioned by rules hash. |
 | Jobs | ✅ | `fx`, `plan`, `radar` kinds; `inline` backend for single-process use; cancellation; staggered schedules. |
 | Frontend for new engines | ✅ | Command centre, Monthly plan (decisions, budget control with job progress, diff, history), Opportunity radar, Risk intelligence, Data pipeline, Turnaround hunter, Strategy backtesting, Journal horizons. Browser-verified (see Stage E). Playwright suite not committed. |
-| Compose / deployment docs | 🟡 | Compose rewritten (MongoDB replica set, Redis, API, worker, scheduler, frontend; PostgreSQL under `legacy` profile) — YAML parsed, **not executed** (no Docker). `docs/DEPLOYMENT.md` prepared; nothing deployed. |
+| Compose / deployment docs | ✅ / 🟡 | Compose **verified on Docker Desktop 29.10** (14 Dec 2026): all six services up, MongoDB replica set + Redis healthy, jobs executed by the Dramatiq worker, duplicate scheduler refused by the Redis lease. Deployment guide prepared; nothing deployed. |
 
 ## Stage log
 
@@ -67,8 +67,11 @@ Legend: ✅ verified · 🟡 implemented, unverified or partial · ❌ missing �
 - `ruff check .` passed; `ruff format --check backend` clean; `mypy backend/app` → no issues in 67 files.
 - Frontend: lint 0 errors (2 pre-existing warnings); typecheck passed; `npm test` **11 passed**; `npm run build` succeeded (22 routes).
 
+### Stage F — Docker first run
+- Fixed a pre-existing image defect: `uv run` as the non-root user could not open the root-owned `/tmp/uv-cache`, so the API, worker and scheduler crash-looped. The image now removes the build cache and runs `/app/.venv/bin` directly; Compose commands updated.
+- Executed: `docker compose up --build -d` → all services running; `/health` → MongoDB connected; login page 200; via the worker: fx (3 rates), prices (18/18), screening (126), radar (4 alerts), plan v1 validated (VUSA.L £99, VWRL.L £99, £200 cash); `docker compose run scheduler` → "A scheduler already owns the lease".
+
 ## Known limitations (current)
-- No Redis or Docker on this machine: the Dramatiq path is verified only with the stub broker; Compose not executed. MongoDB verified with a temporary replica set.
 - `SEC_USER_AGENT` is unset, so live stock strategies have no fundamentals and stocks stay in cash. Set it to enable them.
 - Universe is 18 seeded listings plus SEC directory import; no LSE/NSE/ETF directory feeds, no ETF expense-ratio provider (owner-entered fund metadata is supported).
 - Parquet lake writes locally; object storage for deployment is not implemented.

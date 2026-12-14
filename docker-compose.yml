@@ -94,12 +94,12 @@ services:
 
   worker:
     <<: *backend
-    command: ["uv", "run", "--no-sync", "dramatiq", "backend.app.jobs.worker", "--processes", "1", "--threads", "2"]
+    command: ["dramatiq", "backend.app.jobs.worker", "--processes", "1", "--threads", "2"]
 
   scheduler:
     <<: *backend
     # Exactly one scheduler: a Redis lease prevents duplicates even if scaled by mistake.
-    command: ["uv", "run", "--no-sync", "python", "-m", "backend.app.jobs.scheduler"]
+    command: ["python", "-m", "backend.app.jobs.scheduler"]
 
   frontend:
     build:

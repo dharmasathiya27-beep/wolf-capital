@@ -29,8 +29,12 @@ npm --prefix frontend ci
 ### Option A — Docker Compose (full stack)
 
 ```sh
-docker compose up --build
+docker compose up --build -d     # first build takes a few minutes
+docker compose ps                # mongo, redis and backend should be "healthy"
+docker compose down              # stop (data is kept; never add -v unless you mean to delete it)
 ```
+
+Log in at http://localhost:3000 with the password stored in `.initial-password`. Back up with `docker compose exec mongo mongodump --archive --gzip > backup-$(date +%F).gz`.
 
 This starts MongoDB (single-node replica set), Redis, the API, a Dramatiq worker, one scheduler and the frontend, all bound to `127.0.0.1`. Open http://localhost:3000. The legacy PostgreSQL service is kept only for the one-off migration (`docker compose --profile legacy up postgres`, then `scripts/migrate_postgres_to_mongo.py`, which is a dry run by default).
 
