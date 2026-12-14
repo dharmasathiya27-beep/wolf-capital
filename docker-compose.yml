@@ -1,0 +1,137 @@
+name: wolf-capital
+
+# Local development stack: MongoDB (single-node replica set, required for ledger
+# transactions), Redis, API, Dramatiq worker, one scheduler and the Next.js frontend.
+# All published ports bind to 127.0.0.1. MongoDB runs without authentication on the
+# private Compose network for local use only; production uses MongoDB Atlas (TLS + auth).
+# The legacy PostgreSQL service is kept behind the "legacy" profile solely for the
+# one-off PostgreSQL → MongoDB migration; its volume is never removed by this file.
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  API_TOKEN: ${API_TOKEN:?Run uv run python scripts/setup_env.py first}
+  OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH:-}
+  MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0&directConnection=true
+  MONGODB_DATABASE: ${MONGODB_DATABASE:-wolfcapital}
+  REDIS_URL: redis://:${REDIS_PASSWORD:-wolf-local-redis}@redis:6379/0
+  REQUIRE_REDIS: "true"
+  JOB_BACKEND: dramatiq
+  PARQUET_DIRECTORY: /data/parquet
+  CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000"]}'
+  MARKET_DATA_MODE: ${MARKET_DATA_MODE:-live}
+  COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+  SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+  AI_PROVIDER: ${AI_PROVIDER:-disabled}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-}
+  CLAUDE_MODEL: ${CLAUDE_MODEL:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-}
+  SCHEDULER_TIMEZONE: ${SCHEDULER_TIMEZONE:-Europe/London}
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  environment: *backend-env
+  volumes:
+    - parquet_data:/data/parquet
+  depends_on:
+    mongo:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      # Initiates the single-node replica set once, then reports primary status.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-wolf-local-redis}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-wolf-local-redis}\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-wolf-local-redis}
+    restart: unless-stopped
+
+  backend:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  worker:
+    <<: *backend
+    command: ["uv", "run", "--no-sync", "dramatiq", "backend.app.jobs.worker", "--processes", "1", "--threads", "2"]
+
+  scheduler:
+    <<: *backend
+    # Exactly one scheduler: a Redis lease prevents duplicates even if scaled by mistake.
+    command: ["uv", "run", "--no-sync", "python", "-m", "backend.app.jobs.scheduler"]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      BACKEND_URL: http://backend:8000
+      API_TOKEN: ${API_TOKEN:?Run uv run python scripts/setup_env.py first}
+      SESSION_SECRET: ${SESSION_SECRET:?Run uv run python scripts/setup_env.py first}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["legacy"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wolf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wolf}
+      POSTGRES_DB: ${POSTGRES_DB:-wolfcapital}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  mongo_data:
+  redis_data:
+  parquet_data:
+  postgres_data:

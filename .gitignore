@@ -1,0 +1,34 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Private configuration and local data
+.env
+.env.*
+!.env.example
+*.sqlite*
+data/*
+!data/.gitkeep
+!data/README.md
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.DS_Store
+.initial-password
+
+# Frontend build products
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+playwright-report/
+test-results/
